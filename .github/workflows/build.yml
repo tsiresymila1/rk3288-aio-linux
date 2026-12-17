@@ -45,7 +45,7 @@ jobs:
       - name: printer-bridge (armhf)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download v0.1.9 -R tsiresymila1/printer-bridge -p 'printer-bridge-armhf-*.tar.gz' -D pb
+          gh release download v0.1.10 -R tsiresymila1/printer-bridge -p 'printer-bridge-armhf-*.tar.gz' -D pb
           tar -xzf pb/*.tar.gz -C pb ./printer-bridge
       - name: build rootfs
         run: sudo PRINTER_BRIDGE_BIN=$PWD/pb/printer-bridge rootfs/build-rootfs.sh /tmp/rootfs

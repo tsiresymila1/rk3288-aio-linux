@@ -3,7 +3,7 @@
 Mainline Linux 6.6 + Debian bookworm armhf + Chromium kiosk (cage/Wayland) for a family of
 Chinese RK3288 tablets (board marking `20180EE0018F`, Android 6.0.1 build `rk3288x-xg-z02yl185`).
 **Double boot**: Android is not modified. Linux starts from the `recovery` partition and
-runs a Debian image stored as a file on the `userdata` partition.
+runs a Debian image stored as a file on the `userdata` partition. With `--default`, Linux is written to `boot` too.
 
 > **Experimental.** You write to a partition (`recovery`) of your device. A backup is taken first
 > and `scripts/restore.sh` puts it back. Use at your own risk.
@@ -12,12 +12,12 @@ runs a Debian image stored as a file on the `userdata` partition.
 | | |
 |---|---|
 | SoC | Rockchip RK3288, 2 GB RAM |
-| Display | LVDS 1366×768, PWM backlight — works |
-| GPU | Mali-T760 via Panfrost — initialises |
+| Display | LVDS 1366×768, PWM backlight — works (capped at ~40 %, see *USB and power*) |
+| GPU | Mali-T764 (Panfrost) — initialises |
 | Touch | USB HID "WingCool" (27C6:0818) and I²C ILI2511 — USB works |
 | Wi-Fi/BT | AP6212 (BCM43438) over SDIO/UART — needs per-unit firmware (see below) |
 | PMIC | ACT8846 + SYR827/828, RTC HYM8563 |
-| Audio | RT5616 (module) |
+| Audio | ES8323 — unstable (I2C bus wedges when a stream starts/stops); use a USB sound card |
 
 ## How it boots
 The vendor loader only boots Android images whose header `id` matches a SHA-1 it computes itself
@@ -86,9 +86,50 @@ all the free space minus a 4 GiB margin kept for Android (never shrinks, never r
 The image boots the **XFCE desktop** by default. Switch with `mode kiosk` or `mode desktop` (add `--now` to switch immediately).
 
 ## Kiosk
-Edit `/etc/kiosk/kiosk.conf` (`URL=...`) in the image. Debug console: USB OTG port shows up as a serial
-device (`/dev/cu.usbmodem*`).
+The kiosk opens `URL=` from `/etc/kiosk/kiosk.conf` (default `http://127.0.0.1:9100/`, the built-in device page).
+The local bridge reads that file only at start, so after changing it:
+
+```bash
+echo 'URL=https://example.com' | sudo tee /etc/kiosk/kiosk.conf
+sudo systemctl restart printer-bridge kiosk
+```
+
+## Printers and serial port (printer-bridge)
+[printer-bridge](https://github.com/tsiresymila1/printer-bridge) runs on `127.0.0.1:9100`. A Chromium extension in the
+image gives every page the same JavaScript API as the Flutter bridge app. Only the origin of `URL=` (plus the bridge's own
+and `BRIDGE_ORIGINS` in `/etc/default/printer-bridge`) may call it.
+
+| Address | What |
+|---|---|
+| `/` | device page: printers, then the serial console |
+| `/serial` | serial console alone: port, speed, send text/hex, live received data |
+
+```js
+WebThermalPrinter.getPrinters();                       // USB, paired Bluetooth
+WebThermalPrinter.print(address, JSON.stringify(doc)); // ESC/POS; printNetwork(host, port, doc) for TCP
+WebSerial.list();                                      // ["/dev/ttyUSB0", ...]
+WebSerial.write("CMD\r\n", { baud: 9600 });             // string or bytes; 8N1, no flow control
+var stop = WebSerial.listen((bytes, text) => {}, { baud: 9600 }, status => {});
+```
+
+Without a `port`, serial uses `/dev/kiosque` if it exists, else the first `ttyUSB*`/`ttyACM*` adapter (FTDI, CP210x, CH340,
+PL2303, CDC-ACM... drivers are included). For a stable name set the adapter's ids in
+`/etc/udev/rules.d/90-kiosk-serial.rules`. The camera, photo and file buttons of the device page are **not** implemented.
+
+## Access
+- **Wi-Fi**: network icon in the desktop, or `sudo nmcli device wifi connect "SSID" password "..."`. **A redeploy replaces the
+  whole system**: Wi-Fi networks and `kiosk.conf` must be set again.
+- **Serial console**: the USB OTG port shows up as `/dev/cu.usbmodem*` (`screen /dev/cu.usbmodem* 115200`) and logs in as
+  **root without password**. Anyone with physical access to that port owns the tablet.
+- `root` and `kiosk` have no password (locked); `kiosk` has passwordless `sudo`. SSH runs but needs a key or a password you set.
+
+## USB and power
+The on-board USB hub can drop its ports in a loop (`disabled by hub (EMI?)` in `dmesg`), also under Android. It is worst at
+full backlight, so the image caps the backlight. It helps but does not remove it on every unit: the bridge retries a print for
+20 s, and a power-hungry keyboard may still not work (a plain one does). A good power adapter is recommended.
 
 ## Status
+Printing and the printer list: tested with a USB ESC/POS printer. Serial: tested with a simulated device only, not yet with
+the real ticket machine.
 Kernel, DTS, display, boot chain: validated on hardware. Debian/kiosk image: being validated.
 Audio (ES8323): the codec holds I2C SCL low while its MCLK is absent, which wedged the bus on the first access after a reboot; `i2s-mclk` now opens the audio clock gates before the codec probe. Not yet done: suspend; a true power-on (cold) boot of the audio fix still to be validated.

@@ -1,0 +1,13 @@
+--- a/drivers/usb/dwc2/params.c
++++ b/drivers/usb/dwc2/params.c
+@@ -117,6 +117,10 @@
+ static void dwc2_set_rk_params(struct dwc2_hsotg *hsotg)
+ {
+ 	struct dwc2_core_params *p = &hsotg->params;
++
++	/* TEST: RK3288 AIO, on-board hub drops ports: run the host link to it at full speed */
++	if (device_property_match_string(hsotg->dev, "dr_mode", "host") >= 0)
++		p->speed = DWC2_SPEED_PARAM_FULL;
+ 
+ 	p->otg_caps.hnp_support = false;
+ 	p->otg_caps.srp_support = false;

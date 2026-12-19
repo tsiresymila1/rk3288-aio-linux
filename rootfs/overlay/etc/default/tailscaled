@@ -1,0 +1,3 @@
+# Tailscale in userspace-networking mode: the kernel has no tun device, and SSH over the tailnet does not need one.
+PORT="41641"
+FLAGS="--tun=userspace-networking"

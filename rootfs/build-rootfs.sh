@@ -26,6 +26,10 @@ chroot "$R" apt-get install -y --no-install-recommends \
   xfce4 xfce4-terminal thunar mousepad lightdm lightdm-gtk-greeter xserver-xorg-core xserver-xorg-input-libinput \
   onboard at-spi2-core gir1.2-atspi-2.0 sway squeekboard wlr-randr network-manager-gnome policykit-1 dbus-x11 fonts-noto-core \
   pipewire pipewire-pulse pipewire-alsa wireplumber pavucontrol
+# remote access: Tailscale (official repo; joins a tablet to its owner's private network, see remote-access)
+chroot "$R" sh -c 'curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg &&
+  curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list &&
+  apt-get update -qq && apt-get install -y --no-install-recommends tailscale'
 # 3) our files + users + services
 cp -a "$HERE/overlay/." "$R/"
 chown -R 0:0 "$R/etc" "$R/usr/local"   # overlay keeps the CI runner uid otherwise: sudo then ignores /etc/sudoers.d (uid 1001)
@@ -34,7 +38,7 @@ chroot "$R" useradd -m -s /bin/bash -G video,audio,input,render,sudo,dialout kio
 chroot "$R" passwd -l kiosk >/dev/null
 chroot "$R" passwd -l root >/dev/null
 echo rk3288-kiosk > "$R/etc/hostname"
-chroot "$R" systemctl enable kiosk.service first-boot-id.service fw-sync.service grow-rootfs.service wifi-mac.service systemd-timesyncd.service bluetooth.service i2s-mclk.service audio-defaults.service NetworkManager.service ssh.service serial-getty@ttyGS0.service
+chroot "$R" systemctl enable tailscaled.service kiosk.service first-boot-id.service fw-sync.service grow-rootfs.service wifi-mac.service systemd-timesyncd.service bluetooth.service i2s-mclk.service audio-defaults.service NetworkManager.service ssh.service serial-getty@ttyGS0.service
 # printer bridge: binary comes from the printer-bridge release (set PRINTER_BRIDGE_BIN to its armhf build)
 if [ -n "${PRINTER_BRIDGE_BIN:-}" ]; then
   install -m 0755 "$PRINTER_BRIDGE_BIN" "$R/usr/local/bin/printer-bridge"

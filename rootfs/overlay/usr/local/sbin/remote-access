@@ -1,0 +1,11 @@
+#!/bin/sh
+# remote-access            join this tablet to your Tailscale network (prints a link: open it, signed in, and approve)
+# remote-access status     show the connection
+# remote-access off        leave the network (and stop SSH through it)
+# After joining, from a computer on the same network:  ssh kiosk@$(hostname)
+case "${1:-up}" in
+  up) exec tailscale up --ssh --netfilter-mode=off --hostname="$(hostname)" ;;
+  status) exec tailscale status ;;
+  off) exec tailscale down ;;
+  *) echo "usage: remote-access [up|status|off]"; exit 1 ;;
+esac

@@ -122,6 +122,12 @@ PL2303, CDC-ACM... drivers are included). For a stable name set the adapter's id
 - **Serial console**: the USB OTG port shows up as `/dev/cu.usbmodem*` (`screen /dev/cu.usbmodem* 115200`) and logs in as
   **root without password**. Anyone with physical access to that port owns the tablet.
 - `root` and `kiosk` have no password (locked); `kiosk` has passwordless `sudo`. SSH runs but needs a key or a password you set.
+- **Remote access (Tailscale)**: the image includes Tailscale. On a tablet with Internet run `sudo remote-access`, open the printed
+  link signed in to your Tailscale account and approve; the tablet then stays in your private network and you can
+  `ssh kiosk@<hostname>` from any computer on it (Tailscale checks your identity, no SSH key to copy; `remote-access status|off`).
+  It is an outgoing connection, nothing to open on the customer's router. **Whoever may SSH in becomes root** (`kiosk` has
+  passwordless `sudo`): keep the network private and restrict SSH to your own account in the Tailscale access rules.
+  The tablet joins only when you run the command; nothing is joined by default. Terminal only (no screen sharing).
 
 ## USB and power
 The on-board USB hub can drop its ports in a loop (`disabled by hub (EMI?)` in `dmesg`), also under Android. It is worst at

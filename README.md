@@ -258,6 +258,14 @@ sudo mode desktop --now        # retour au bureau MAINTENANT
 ```
 (Dans la console série, tu es déjà root : enlève `sudo`.) Sans `--now`, le changement ne vaut qu'au prochain démarrage.
 
+**Par un simple clic (sans terminal)**
+- **Du kiosque vers le bureau** : sur la page du bridge (`http://127.0.0.1:9100/`, celle du kiosque par défaut), tout en bas, la section
+  **« Mode d'affichage »** indique le mode actuel et propose **« Passer en mode bureau »**. Après confirmation, l'écran se relance.
+- **Du bureau vers le kiosque** : sur le bureau XFCE, double-clique l'icône **« Mode kiosque »** (aussi dans le menu *Applications › Système*).
+  La même page, ouverte dans un navigateur du bureau à l'adresse `http://127.0.0.1:9100/`, a le même bouton (ouverture non testée).
+- Le choix **reste après un redémarrage** (c'est le mode par défaut qui change, comme avec `mode … --now`).
+- Sécurité : seule la page du bridge elle-même peut demander ce changement ; un site distant affiché dans le kiosque ne le peut pas.
+
 > En mode kiosque il n'y a **pas de terminal à l'écran** : utilise la console série ou SSH (§6), ou repasse en bureau.
 > Pour **relancer** le kiosque sans changer de mode : `sudo systemctl restart kiosk`.
 

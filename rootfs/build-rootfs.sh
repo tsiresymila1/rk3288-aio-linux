@@ -32,7 +32,7 @@ chroot "$R" sh -c 'curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.
   apt-get update -qq && apt-get install -y --no-install-recommends tailscale'
 # 3) our files + users + services
 cp -a "$HERE/overlay/." "$R/"
-chown -R 0:0 "$R/etc" "$R/usr/local"   # overlay keeps the CI runner uid otherwise: sudo then ignores /etc/sudoers.d (uid 1001)
+chown -R 0:0 "$R/etc" "$R/usr/local" "$R/usr/share/kiosk" "$R/usr/share/applications/kiosk-mode.desktop"   # overlay keeps the CI runner uid otherwise: sudo then ignores /etc/sudoers.d (uid 1001)
 chmod 0440 "$R/etc/sudoers.d/"*
 chroot "$R" useradd -m -s /bin/bash -G video,audio,input,render,sudo,dialout kiosk
 chroot "$R" passwd -l kiosk >/dev/null

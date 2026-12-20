@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mode kiosque
+Comment=Passer en mode kiosque (plein ecran). Le choix reste apres un redemarrage.
+Exec=sudo /usr/local/sbin/mode kiosk --now
+Icon=video-display
+Terminal=false
+Categories=System;Settings;

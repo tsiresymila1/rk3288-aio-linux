@@ -10,6 +10,8 @@ RestartSec=2
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# the page button "Passer en mode bureau/kiosque" runs `mode`, which writes the default.target link here
+ReadWritePaths=/etc/systemd/system
 PrivateTmp=true
 # extra origins: BRIDGE_ORIGINS=https://other.example (the URL= origin of /etc/kiosk/kiosk.conf is always allowed)
 EnvironmentFile=-/etc/default/printer-bridge

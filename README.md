@@ -132,9 +132,9 @@ gh auth login          # une fois, nécessaire pour --release
 ```
 Déployer (tablette sous Android, une seule branchée) :
 ```bash
-./scripts/deploy.sh --release v0.1.16
+./scripts/deploy.sh --release v0.1.17
 ```
-Remplace `v0.1.16` par la version voulue, ou `latest` pour la dernière. Version sans `gh` : télécharge à la main `boot-linux.img`,
+Remplace `v0.1.17` par la version voulue, ou `latest` pour la dernière. Version sans `gh` : télécharge à la main `boot-linux.img`,
 `debian.img.zst` et `SHA256SUMS` depuis la page *Releases* du dépôt, mets-les dans un dossier `dist/`, puis :
 ```bash
 ./scripts/deploy.sh
@@ -165,7 +165,7 @@ Rien d'autre : ni `gh`, ni Python, ni WSL. `zstd` est téléchargé tout seul da
 Ouvre un **nouveau** terminal dans le dossier du projet, puis :
 ```bat
 adb devices
-scripts\deploy.cmd --release v0.1.16 --dry-run
+scripts\deploy.cmd --release v0.1.17 --dry-run
 ```
 `--dry-run` télécharge, vérifie et contrôle la tablette **sans rien écrire**. Si tout passe, relance la même commande sans `--dry-run`.
 Si tu ajoutes `--linux-in-recovery`, c'est l'ancien montage (Linux seulement par `adb reboot recovery`). Si le `.cmd` pose problème, l'alternative est WSL2 (Ubuntu) avec `deploy.sh`, avec l'USB relié à WSL via `usbipd-win`.

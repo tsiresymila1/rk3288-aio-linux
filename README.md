@@ -5,7 +5,7 @@ famille de tablettes chinoises RK3288 (carte `20180EE0018F`, Android 6.0.1, buil
 parle aux **imprimantes de tickets** (USB, Bluetooth, réseau) et à un **port série** (kiosque à billets) à travers un
 petit service local, le *bridge*.
 
-> **Expérimental.** L'installation écrit dans des partitions de la tablette (`recovery`, et `boot` avec `--default`).
+> **Expérimental.** L'installation écrit dans des partitions de la tablette (`boot` et `recovery`).
 > Une sauvegarde de chaque partition est faite **avant** d'écrire, et chaque écriture est relue et vérifiée. Mais un
 > mauvais geste peut rendre une tablette inutilisable : lis ce document en entier avant de commencer.
 
@@ -32,18 +32,24 @@ petit service local, le *bridge*.
 ## 1. Comprendre avant de commencer
 
 ### Principe : « double boot »
-Android **reste** sur la tablette. Linux est ajouté à côté :
+Android **reste** sur la tablette. Linux est ajouté à côté, et **la tablette démarre sous Linux par défaut** :
 
 - Le système Debian est **un gros fichier** (`debian.img`) copié dans l'espace de stockage d'Android (`/data/linux/`).
-- Un petit programme de démarrage Linux (noyau + démarreur) est écrit dans la partition `recovery`. Au démarrage il retrouve
-  le fichier et lance Debian.
-- Avec l'option **`--default`**, ce même démarreur est aussi écrit dans la partition `boot` : la tablette démarre alors
-  **directement sous Linux** et Android ne démarre plus, tant qu'on ne le remet pas (voir §7).
+- Le petit programme de démarrage Linux (noyau + démarreur) est écrit dans la partition **`boot`** : c'est ce que la tablette
+  lance à chaque démarrage normal. Il retrouve le fichier et lance Debian.
+- La partition **`recovery`** reçoit l'**image de démarrage Android d'origine** : c'est la porte de secours vers **Android**.
 
-| Option au déploiement | Démarrage normal | Pour avoir l'autre système |
+| Partition | Contient après l'installation | Démarre quand… |
 |---|---|---|
-| sans `--default` | **Android** | Linux : `adb reboot recovery` |
-| avec `--default` (recommandé en production) | **Linux** | Android : commande `android-boot` (§7) |
+| `boot` | **Linux** | démarrage normal (bouton d'alimentation, `reboot`) |
+| `recovery` | **Android** (image d'origine) | `adb reboot recovery` lancé **depuis Android**, ou la touche « recovery » de la tablette si elle en a une |
+
+Tout est **sauvegardé avant d'être écrit** (`backups/<numéro eMMC>/` : `boot.img` et `recovery.img` d'origine) et chaque écriture est
+relue et comparée. Ancien montage, si tu préfères qu'Android reste le démarrage normal : `./scripts/deploy.sh --linux-in-recovery`
+(Linux est alors lancé par `adb reboot recovery` seulement).
+
+> **À savoir** : depuis **Linux**, il n'existe pas de commande « redémarrer en recovery ». Pour passer sous Android depuis Linux,
+> on utilise `android-boot` (voir §7.2), qui remet l'image Android d'origine dans `boot`.
 
 ### Les deux « états » de la tablette
 La tablette est toujours dans l'un des deux. **Cela change comment l'ordinateur lui parle** :
@@ -110,7 +116,7 @@ La tablette est toujours dans l'un des deux. **Cela change comment l'ordinateur 
 
 ## 4. Installer
 
-Les trois méthodes font la même chose et affichent les mêmes étapes (§4d). Récupère d'abord le projet :
+Les trois méthodes font la même chose (`--default` est encore accepté, mais n'est plus nécessaire) et affichent les mêmes étapes (§4d). Récupère d'abord le projet :
 
 ```bash
 git clone https://github.com/tsiresymila1/rk3288-aio-linux
@@ -126,12 +132,12 @@ gh auth login          # une fois, nécessaire pour --release
 ```
 Déployer (tablette sous Android, une seule branchée) :
 ```bash
-./scripts/deploy.sh --release v0.1.16 --default
+./scripts/deploy.sh --release v0.1.16
 ```
 Remplace `v0.1.16` par la version voulue, ou `latest` pour la dernière. Version sans `gh` : télécharge à la main `boot-linux.img`,
 `debian.img.zst` et `SHA256SUMS` depuis la page *Releases* du dépôt, mets-les dans un dossier `dist/`, puis :
 ```bash
-./scripts/deploy.sh --default
+./scripts/deploy.sh
 ```
 
 ### 4b. Linux
@@ -141,7 +147,7 @@ sudo apt install adb zstd git        # Debian / Ubuntu ; Fedora : sudo dnf insta
 Si `adb devices` ne voit pas la tablette : une règle `udev` est souvent nécessaire (`sudo apt install android-sdk-platform-tools-common`).
 Ensuite, **comme sur macOS** : mets les 3 fichiers de la Release dans `dist/` (ou installe `gh` et utilise `--release`), puis
 ```bash
-./scripts/deploy.sh --default
+./scripts/deploy.sh
 ```
 Si le script répond `shasum: command not found` : `sudo apt install libdigest-sha-perl`.
 
@@ -159,10 +165,10 @@ Rien d'autre : ni `gh`, ni Python, ni WSL. `zstd` est téléchargé tout seul da
 Ouvre un **nouveau** terminal dans le dossier du projet, puis :
 ```bat
 adb devices
-scripts\deploy.cmd --release v0.1.16 --default --dry-run
+scripts\deploy.cmd --release v0.1.16 --dry-run
 ```
 `--dry-run` télécharge, vérifie et contrôle la tablette **sans rien écrire**. Si tout passe, relance la même commande sans `--dry-run`.
-Si le `.cmd` pose problème, l'alternative est WSL2 (Ubuntu) avec `deploy.sh`, avec l'USB relié à WSL via `usbipd-win`.
+Si tu ajoutes `--linux-in-recovery`, c'est l'ancien montage (Linux seulement par `adb reboot recovery`). Si le `.cmd` pose problème, l'alternative est WSL2 (Ubuntu) avec `deploy.sh`, avec l'USB relié à WSL via `usbipd-win`.
 
 ### 4d. Ce que le script fait, étape par étape (ce que tu vois s'afficher)
 | Message affiché | Ce qui se passe |
@@ -171,19 +177,19 @@ Si le `.cmd` pose problème, l'alternative est WSL2 (Ubuntu) avec `deploy.sh`, a
 | `checksum … OK` | vérifie l'intégrité (`SHA256SUMS`) : **s'arrête** si un fichier est abîmé |
 | `waiting for tablet (Android, adb)` | attend la tablette, active le root adb |
 | `sanity checks` | vérifie que c'est bien le bon modèle (`rk30board`), les partitions, l'espace libre, et lit le **numéro de série eMMC** |
-| `backing up original recovery` | **sauvegarde** la partition d'origine dans `backups/<numéro eMMC>/` |
+| `backing up original recovery` | **sauvegarde** la partition `recovery` d'origine dans `backups/<numéro eMMC>/` |
 | `firmware from this tablet's Android` | copie le firmware Wi-Fi/Bluetooth **depuis la tablette** (non redistribué) |
 | `pushing debian.img` | envoie le système (2 Go, **quelques minutes**) |
-| `writing recovery … read-back` | écrit le démarreur Linux puis le **relit** pour vérifier |
-| `making Linux the default boot` | (avec `--default`) sauvegarde `boot`, l'écrit, le relit |
-| `OK. Linux is now the default boot` | terminé |
+| `Linux in boot …, original Android boot image in recovery` | sauvegarde l'image `boot` d'origine (`backups/…/boot.img`) |
+| `recovery (Android) written and verified` | écrit l'image Android d'origine dans `recovery`, la **relit** et compare |
+| `boot (Linux) written and verified` | écrit Linux dans `boot`, le **relit** et compare |
+| `OK. Linux starts by itself` | terminé |
 
 **Garde précieusement le dossier `backups/`** : il contient les partitions d'origine de la tablette.
 
-Puis redémarre la tablette :
+Puis redémarre la tablette (ou ajoute `--boot` à la commande pour que le script le fasse) :
 ```bash
-adb reboot            # avec --default
-adb reboot recovery   # sans --default (Linux seulement cette fois ; un redémarrage normal remet Android)
+adb reboot            # démarre Linux
 ```
 
 > Un nouveau déploiement **remplace tout le système Linux** : le Wi-Fi enregistré et l'adresse du kiosque sont à refaire (§8).
@@ -256,14 +262,17 @@ sudo mode desktop --now        # retour au bureau MAINTENANT
 > Pour **relancer** le kiosque sans changer de mode : `sudo systemctl restart kiosk`.
 
 ### 7.2 Linux ⇄ Android
-| Tu veux… | Si Linux est le démarrage par défaut (`--default`) | Si installé sans `--default` |
-|---|---|---|
-| **Aller sous Android** | sur la tablette (console série ou terminal) : `android-boot` (affiche le plan) puis `android-boot --yes`, puis `reboot` | redémarre simplement (`reboot`) |
-| **Aller sous Linux** | redémarre (`reboot`) | sous Android : `adb reboot recovery` |
+| Tu veux… | Comment |
+|---|---|
+| **Linux** (cas normal) | la tablette démarre sous Linux toute seule : `reboot` suffit |
+| **Android, depuis Linux** | sur la tablette (console série ou terminal) : `android-boot` (affiche le plan) puis `android-boot --yes`, puis `reboot`. Cela remet l'image Android d'origine dans `boot`. |
+| **Android, depuis Android** | `adb reboot recovery` démarre Android **depuis la partition `recovery`**, sans rien réécrire : `boot` reste Linux. |
+| **Redéployer une nouvelle version** | il faut être sous Android avec `adb` (§3) : fais `android-boot --yes` puis `reboot`, puis `deploy.sh` |
+| **Rebasculer sur Linux après `android-boot`** | depuis Android : `./scripts/deploy.sh --dist ./dist --no-rootfs` (réécrit seulement `boot` et `recovery`, sans renvoyer les 2 Go de système) puis `adb reboot` |
 
-`android-boot --yes` remet l'image Android d'origine dans la partition `boot` (sauvegardée au déploiement dans `/data/linux/android-boot.img`),
-**relit pour vérifier**, et te dit de redémarrer. **Pour redéployer une nouvelle version, il faut d'abord repasser sous Android**
-(le déploiement se fait en `adb`).
+`android-boot --yes` utilise la copie d'`boot.img` d'origine gardée sur la tablette (`/data/linux/android-boot.img`), **relit pour vérifier**,
+et te dit de redémarrer. Tant que `boot` contient Android, **`adb reboot recovery` ne lance plus Linux** (la partition `recovery` contient
+Android) : pour revenir à Linux, utilise la ligne `--no-rootfs` ci-dessus.
 
 ---
 
@@ -342,12 +351,12 @@ Permet d'ouvrir un terminal sur la tablette **depuis n'importe où**, sans rien 
 ## 11. Revenir en arrière, restaurer
 
 - **Remettre Android** : voir §7.2 (`android-boot --yes` puis `reboot`).
-- **Remettre aussi la partition `recovery` d'origine** (retirer Linux complètement), depuis une tablette qui démarre sous Android,
+- **Retirer Linux complètement** (remettre `boot` et la vraie partition `recovery` d'origine), depuis une tablette qui démarre sous Android,
   avec `adb` :
   ```bash
   ./scripts/restore.sh <numéro eMMC>       # le numéro est le nom du dossier dans backups/
   ```
-  Il revérifie les sauvegardes (`recovery.img`, et `boot.img` si `--default` avait été utilisé), les réécrit et les relit.
+  Il revérifie les sauvegardes (`recovery.img` et `boot.img` d'origine), les réécrit et les relit.
   Il n'existe **pas encore de version Windows** de `restore.sh`.
 - **La tablette ne démarre plus du tout** : les sauvegardes de `backups/` permettent de réécrire les partitions en mode
   « Loader » Rockchip (outil `rkdeveloptool`). Cette procédure n'est **pas détaillée ici** ; ne jette jamais le dossier `backups/`.
@@ -380,7 +389,11 @@ Permet d'ouvrir un terminal sur la tablette **depuis n'importe où**, sans rien 
 **Testé sur du matériel :** noyau, écran, tactile, Wi-Fi, Bluetooth (chargement du firmware), démarrage, imprimante USB ESC/POS
 (liste, impression), console série USB (avec un port **simulé**), déploiement `deploy.sh` depuis **macOS** sur **2 tablettes**.
 
-**Pas encore validé :** le **kiosque à billets réel** (port série) ; `deploy.cmd`/`deploy.ps1` sur un vrai **Windows** ; Tailscale ;
+**Montage `boot` = Linux / `recovery` = Android :** validé sur une tablette (démarrage normal → Linux ; `adb reboot recovery` depuis
+Android → Android ; cycle `android-boot` puis `deploy.sh --no-rootfs` → Linux). Depuis Linux, le chargeur **ignore** une consigne
+`boot-recovery` écrite dans `misc` (essayé) : il n'y a donc pas de « redémarrer en recovery » sous Linux.
+
+**Pas encore validé :** le **kiosque à billets réel** (port série) ; `deploy.cmd`/`deploy.ps1` sur un vrai **Windows** (et sa dernière version avec le nouveau montage n'a pas été exécutée du tout) ; Tailscale ;
 suspension/reprise ; stabilité sur de longues durées ; caméra, photo et fichiers dans la page.
 
 **Limites matérielles :**

@@ -1,21 +1,27 @@
-# Windows port of deploy.sh (same steps, same checks). Run it through scripts\deploy.cmd.
-#   deploy.cmd [--dist DIR] [--release TAG|latest] [--boot] [--default] [--dry-run]
-#   --dry-run  download + verify + check the tablet, print the plan, WRITE NOTHING.
-# Writes only: partition `recovery` (backed up first), partition `boot` with --default (backed up first),
-# and files under /data/linux. Connect ONE tablet at a time (they all report the same adb serial).
+# Windows port of deploy.sh (same steps, same checks). Run it through scripts\deploy.cmd, with the tablet running ANDROID + adb.
+#   deploy.cmd [--dist DIR] [--release TAG|latest] [--boot] [--linux-in-recovery] [--dry-run]
+# Default layout: partition `boot` = Linux (the tablet starts Linux by itself), partition `recovery` = the ORIGINAL Android
+# boot image (`adb reboot recovery` starts Android). The originals are backed up first, every write is read back and compared.
+#   --linux-in-recovery  old layout: Android stays the default start, Linux only with `adb reboot recovery`
+#   --no-rootfs          do not push debian.img again (only rewrite boot and recovery)
+#   --default            accepted for compatibility (it is now the default)
+#   --dry-run            download + verify + check the tablet, print the plan, WRITE NOTHING.
+# Connect ONE tablet at a time (they all report the same adb serial).
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'                      # Invoke-WebRequest is very slow with the progress bar
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }   # Windows PowerShell 5.1 defaults to old TLS
 
 $Repo = if ($env:REPO) { $env:REPO } else { 'tsiresymila1/rk3288-aio-linux' }
 $Root = Split-Path -Parent $PSScriptRoot
-$Dist = Join-Path $Root 'dist'; $Rel = ''; $Boot = $false; $Default = $false; $DryRun = $false
+$Dist = Join-Path $Root 'dist'; $Rel = ''; $Boot = $false; $LinuxInRecovery = $false; $NoRootfs = $false; $DryRun = $false
 for ($i = 0; $i -lt $args.Count; $i++) {
   switch -regex ($args[$i]) {
     '^--?dist$'                { $Dist = $args[++$i] }
     '^--?release$'             { $Rel = $args[++$i] }
     '^--?boot$'                { $Boot = $true }
-    '^--?default$'             { $Default = $true }
+    '^--?default$'             { }
+    '^--?linux-in-recovery$'   { $LinuxInRecovery = $true }
+    '^--?no-rootfs$'           { $NoRootfs = $true }
     '^--?dry-?run$'            { $DryRun = $true }
     default                    { throw "unknown argument $($args[$i])" }
   }
@@ -87,12 +93,12 @@ $need = [math]::Floor((Get-Item $Zst).Length * 7 / 1024)                        
 $st = (Sh 'stat -f -c %a_%S /data').Split('_')
 $free = [math]::Floor([int64]$st[0] * [int64]$st[1] / 1024)
 Write-Host "free on /data: $free KiB (need ~$need KiB)"
-if ($free -le $need) { Die 'not enough free space on /data' }
+if (-not $NoRootfs -and $free -le $need) { Die 'not enough free space on /data' }
 
 $B = Join-Path $Root "backups\$ID"
 $already = Sh 'if [ -f /data/linux/.deployed ]; then echo yes; else echo no; fi'
 if ($DryRun) {
-  Say ('DRY RUN: everything above passed. Would now: back up recovery, push debian.img, write recovery' + $(if ($Default) { ', back up + write boot' } else { '' }))
+  Say ('DRY RUN: everything above passed. Would now: back up recovery and boot, push debian.img, ' + $(if ($LinuxInRecovery) { 'write Linux into recovery' } else { 'write the Android boot image into recovery, then Linux into boot' }))
   Write-Host 'Nothing was written.'; exit 0
 }
 
@@ -110,26 +116,28 @@ if (-not (Test-Path $RecBak)) {
   }
 }
 
-Say "firmware from this tablet's Android (wifi/bt)"
-$fw = Join-Path $env:TEMP 'rk3288-fw'; New-Item -ItemType Directory -Force -Path $fw | Out-Null
-& $script:adb pull /system/vendor/firmware/bcm43438a1.hcd (Join-Path $fw 'BCM43430A1.hcd') 2>$null | Out-Null
-Sh 'mkdir -p /data/linux/firmware' | Out-Null
-if (Test-Path (Join-Path $fw 'BCM43430A1.hcd')) { Put (Join-Path $fw 'BCM43430A1.hcd') '/data/linux/firmware/' }
+if (-not $NoRootfs) {
+  Say "firmware from this tablet's Android (wifi/bt)"
+  $fw = Join-Path $env:TEMP 'rk3288-fw'; New-Item -ItemType Directory -Force -Path $fw | Out-Null
+  & $script:adb pull /system/vendor/firmware/bcm43438a1.hcd (Join-Path $fw 'BCM43430A1.hcd') 2>$null | Out-Null
+  Sh 'mkdir -p /data/linux/firmware' | Out-Null
+  if (Test-Path (Join-Path $fw 'BCM43430A1.hcd')) { Put (Join-Path $fw 'BCM43430A1.hcd') '/data/linux/firmware/' }
 
-Say 'pushing debian.img (this takes a few minutes)'
-$T = Join-Path $env:TEMP 'rk3288-debian.img'
-& $zstd -d -f -q $Zst -o $T; if ($LASTEXITCODE) { Die 'zstd failed' }
-$SZ = (Get-Item $T).Length
-Put $T '/data/linux/debian.img.tmp'
-if ((Sh 'stat -c %s /data/linux/debian.img.tmp') -ne "$SZ") { Die 'pushed size differs from local size' }
-Sh 'mv /data/linux/debian.img.tmp /data/linux/debian.img && touch /data/linux/.deployed && sync' | Out-Null
-Remove-Item $T
+  Say 'pushing debian.img (this takes a few minutes)'
+  $T = Join-Path $env:TEMP 'rk3288-debian.img'
+  & $zstd -d -f -q $Zst -o $T; if ($LASTEXITCODE) { Die 'zstd failed' }
+  $SZ = (Get-Item $T).Length
+  Put $T '/data/linux/debian.img.tmp'
+  if ((Sh 'stat -c %s /data/linux/debian.img.tmp') -ne "$SZ") { Die 'pushed size differs from local size' }
+  Sh 'mv /data/linux/debian.img.tmp /data/linux/debian.img && touch /data/linux/.deployed && sync' | Out-Null
+  Remove-Item $T
+}
 
 # write a partition from a local image, then read it back and compare the hash
 function WritePart($img, $partNum) {
   $N = (Get-Item $img).Length; $blocks = [math]::Ceiling($N / 1048576)
   Put $img '/data/local/tmp/boot-linux.img'
-  Sh "dd if=/data/local/tmp/boot-linux.img of=/dev/block/mmcblk0p$partNum bs=1048576; sync; rm /data/local/tmp/boot-linux.img" | Out-Null
+  Sh "dd if=/data/local/tmp/boot-linux.img of=/dev/block/mmcblk0p$partNum bs=1048576; sync; echo 3 > /proc/sys/vm/drop_caches; rm /data/local/tmp/boot-linux.img" | Out-Null
   Sh "dd if=/dev/block/mmcblk0p$partNum of=/data/local/tmp/rb.img bs=1048576 count=$blocks" | Out-Null
   $rb = Join-Path $env:TEMP 'rk3288-readback.img'
   Pull '/data/local/tmp/rb.img' $rb; Sh 'rm -f /data/local/tmp/rb.img' | Out-Null
@@ -139,34 +147,38 @@ function WritePart($img, $partNum) {
   return ($got -eq (Sha $img))
 }
 
-Say 'writing recovery (Linux boot image) and verifying by read-back'
-if (-not (WritePart $BootImg 6)) { Die "recovery read-back mismatch! restore with the backup in $B (Loader mode if needed)" }
-"$(Get-Date -Format u) deployed" | Add-Content (Join-Path $B 'deploy.log')
-
-if ($Default) {
-  Say 'making Linux the default boot (partition boot; the original is saved first)'
+$Deployed = "$(Get-Date -Format u) deployed"
+if (-not $LinuxInRecovery) {
+  Say 'Linux in boot (default start), original Android boot image in recovery'
   if ((Sh 'readlink /dev/block/platform/*/by-name/boot') -ne '/dev/block/mmcblk0p5') { Die 'boot is not mmcblk0p5' }
   if ((Sh 'cat /sys/block/mmcblk0/mmcblk0p5/size') -ne '65536') { Die 'boot partition size is not 65536 sectors' }
   $have = Sh 'if [ -f /data/linux/.default-boot ]; then echo yes; else echo no; fi'
-  if ($have -eq 'yes') { Write-Host 'already default-booting Linux: keeping the existing original-boot backup' }
-  else {
-    $BootBak = Join-Path $B 'boot.img'
-    if (-not (Test-Path $BootBak)) {
-      Sh 'dd if=/dev/block/mmcblk0p5 of=/data/local/tmp/part.img bs=1048576' | Out-Null
-      Pull '/data/local/tmp/part.img' $BootBak; Sh 'rm -f /data/local/tmp/part.img' | Out-Null
-      if ((Get-Item $BootBak).Length -ne 33554432) { Remove-Item $BootBak; Die 'boot backup size wrong' }
-      "$(Sha $BootBak)  boot.img`n" | Set-Content -NoNewline -Encoding ascii "$BootBak.sha256"
-      Set-ItemProperty $BootBak -Name IsReadOnly -Value $true
-    }
-    # keep a copy on the tablet so Linux itself can put Android back (android-boot)
-    Put $BootBak '/data/linux/android-boot.img'; Put "$BootBak.sha256" '/data/linux/android-boot.img.sha256'
+  $BootBak = Join-Path $B 'boot.img'
+  if (-not (Test-Path $BootBak)) {
+    if ($have -eq 'yes') { Die "boot already holds Linux and there is no original boot backup in $B : cannot continue safely" }
+    Write-Host "backing up the original boot -> $BootBak"
+    Sh 'dd if=/dev/block/mmcblk0p5 of=/data/local/tmp/part.img bs=1048576' | Out-Null
+    Pull '/data/local/tmp/part.img' $BootBak; Sh 'rm -f /data/local/tmp/part.img' | Out-Null
+    if ((Get-Item $BootBak).Length -ne 33554432) { Remove-Item $BootBak; Die 'boot backup size wrong' }
+    "$(Sha $BootBak)  boot.img`n" | Set-Content -NoNewline -Encoding ascii "$BootBak.sha256"
+    Set-ItemProperty $BootBak -Name IsReadOnly -Value $true
   }
-  if (-not (WritePart $BootImg 5)) { Die "boot read-back mismatch! restore with the backup in $B (Loader mode if needed)" }
+  $magic = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($BootBak)[0..7])
+  if ($magic -ne 'ANDROID!') { Die "$BootBak is not an Android boot image" }
+  # keep a copy on the tablet so Linux itself can put Android back (android-boot)
+  Put $BootBak '/data/linux/android-boot.img'; Put "$BootBak.sha256" '/data/linux/android-boot.img.sha256'
+  if (-not (WritePart $BootBak 6)) { Die "recovery (Android) read-back mismatch! restore with the backup in $B (Loader mode if needed)" }
+  Write-Host 'recovery (Android) written and verified'
+  if (-not (WritePart $BootImg 5)) { Die "boot (Linux) read-back mismatch! restore with the backup in $B (Loader mode if needed)" }
+  Write-Host 'boot (Linux) written and verified'
   Sh 'touch /data/linux/.default-boot' | Out-Null
-  "$(Get-Date -Format u) default-boot enabled" | Add-Content (Join-Path $B 'deploy.log')
-  Say 'OK. Linux is now the default boot. Android is restored with: android-boot (on the tablet), then reboot.'
+  "$Deployed layout=boot(linux)+recovery(android)" | Add-Content (Join-Path $B 'deploy.log')
+  Say "OK. Linux starts by itself. Android: 'adb reboot recovery' from Android, or 'android-boot --yes' from Linux."
   if ($Boot) { & $script:adb reboot }
 } else {
+  Say 'Linux in recovery (Android stays the default start)'
+  if (-not (WritePart $BootImg 6)) { Die "recovery read-back mismatch! restore with the backup in $B (Loader mode if needed)" }
+  "$Deployed layout=recovery(linux)" | Add-Content (Join-Path $B 'deploy.log')
   Say 'OK. Android is untouched. Boot Linux with:  adb reboot recovery'
   if ($Boot) { & $script:adb reboot recovery }
 }

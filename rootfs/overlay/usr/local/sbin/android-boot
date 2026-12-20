@@ -1,6 +1,6 @@
 #!/bin/sh
 # android-boot [--yes]   Put the original Android boot image back so the tablet boots Android again.
-# deploy.sh --default saved it as /data/linux/android-boot.img. Without --yes this only shows the plan (nothing is written).
+# deploy.sh saved it as /data/linux/android-boot.img. Without --yes this only shows the plan (nothing is written).
 # The partition position is read from the Rockchip parameter block (LBA 0x2000), like the initramfs does for userdata,
 # because offsets differ between units. mtdparts offsets are relative to that block.
 IMG=/data/linux/android-boot.img
@@ -23,4 +23,4 @@ echo "now at that position: $(dd if=/dev/mmcblk0 bs=512 skip=$ABS count=1 2>/dev
 dd if="$IMG" of=/dev/mmcblk0 bs=512 seek=$ABS conv=notrunc 2>/dev/null && sync || { echo "write failed"; exit 1; }
 cmp -n "$BYTES" "$IMG" /dev/mmcblk0 -i 0:$((ABS * 512)) 2>/dev/null || { echo "READ-BACK MISMATCH: do not reboot, retry"; exit 1; }
 rm -f /data/linux/.default-boot /data/linux/android-boot.img.sha256
-echo "Android boot image restored and verified. Reboot to start Android (Linux: adb reboot recovery)."
+echo "Android boot image restored and verified. Reboot to start Android. Back to Linux later: from Android, scripts/deploy.sh --dist ./dist --no-rootfs."
